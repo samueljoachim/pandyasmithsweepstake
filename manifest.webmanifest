@@ -1,0 +1,17 @@
+{
+  "name": "Pandya-Smith Family World Cup Super Sweepstake",
+  "short_name": "Pandya-Smith Cup",
+  "description": "The Pandya-Smith family World Cup sweepstake.",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#f4f0e7",
+  "theme_color": "#102b24",
+  "icons": [
+    {
+      "src": "icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
