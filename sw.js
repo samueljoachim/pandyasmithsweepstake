@@ -1,4 +1,4 @@
-const CACHE = "pandya-smith-super-sweepstake-v3";
+const CACHE = "pandya-smith-super-sweepstake-v4";
 const ASSETS = ["./","index.html","styles.css","app.js","manifest.webmanifest","icon.svg"];
 
 self.addEventListener("install", event => {

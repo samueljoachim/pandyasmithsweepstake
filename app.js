@@ -1,6 +1,6 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.2";
+const RELEASE_VERSION = "1.0.3";
 const STORAGE_KEY = "family-cup-2026-final";
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
@@ -51,7 +51,7 @@ if (state.drawn && Object.keys(state.goldenAssignments || {}).length !== STRIKER
 }
 
 function slug(value) {
-  return value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
+  return String(value ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-|-$/g,"");
 }
 
 function yesterdayISO() {
@@ -648,8 +648,9 @@ async function fetchResults(key,report=()=>{}) {
 }
 
 function samePlayer(remote="",local="") {
-  const simplify=value=>value.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]/g,"");
+  const simplify=value=>String(value ?? "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"").replace(/[^a-z]/g,"");
   const a=simplify(remote), b=simplify(local);
+  if (!a || !b) return false;
   if (a===b) return true;
   return (b==="viniciusjunior" && (a==="viniciusjunior" || a==="viniciusjosepaixaodeoliveirajunior"))
     || (b==="kylianmbappe" && a.startsWith("kylianmbappe"));
@@ -686,6 +687,7 @@ function markStage(team, remoteStage) {
 }
 
 function matchTeam(remoteName="") {
+  if (!remoteName) return undefined;
   const aliases={"USA":"United States","Korea Republic":"South Korea","Côte d’Ivoire":"Ivory Coast","Congo DR":"DR Congo","Türkiye":"Türkiye","Bosnia-Herzegovina":"Bosnia & Herzegovina"};
   const target=aliases[remoteName]||remoteName;
   return TEAMS.find(t=>slug(t.name)===slug(target));
