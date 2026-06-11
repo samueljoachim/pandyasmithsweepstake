@@ -17,7 +17,9 @@ On Mac, open it in Safari and choose **File → Add to Dock**.
 
 ## Automatic results
 
-Under **More → Automatic results**, enter a football-data.org API token once on each device. The app then checks results when opened and every 30 minutes while running. Netlify relays the request because football-data.org restricts direct browser access to localhost.
+Set one Netlify environment variable named `FOOTBALL_DATA_TOKEN` to the football-data.org API token. The app then checks results when opened and every 30 minutes while running. Nobody using the app needs to enter a token.
+
+In Netlify, open **Site configuration → Environment variables**, add `FOOTBALL_DATA_TOKEN`, then redeploy the site.
 
 The API token is deliberately excluded from family share links. Manual score and progression controls remain available as a fallback.
 

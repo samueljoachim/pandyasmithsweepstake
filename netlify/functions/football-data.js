@@ -1,9 +1,9 @@
 exports.handler = async function handler(event) {
-  const token=event.headers["x-auth-token"];
+  const token=process.env.FOOTBALL_DATA_TOKEN;
   const feed=event.queryStringParameters?.feed;
 
   if (!token) {
-    return json(401,{message:"Missing API token"});
+    return json(503,{message:"Automatic results are not configured yet"});
   }
   if (feed !== "matches" && feed !== "scorers") {
     return json(400,{message:"Unknown football-data feed"});
@@ -19,7 +19,8 @@ exports.handler = async function handler(event) {
       statusCode:response.status,
       headers:{
         "Content-Type":response.headers.get("content-type") || "application/json",
-        "Cache-Control":"no-store"
+        "Cache-Control":"public, max-age=60, s-maxage=600, stale-while-revalidate=3600",
+        "Netlify-CDN-Cache-Control":"public, durable, s-maxage=600, stale-while-revalidate=3600"
       },
       body
     };

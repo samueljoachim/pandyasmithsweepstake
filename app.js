@@ -1,6 +1,6 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.3";
+const RELEASE_VERSION = "1.0.4";
 const STORAGE_KEY = "family-cup-2026-final";
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
@@ -469,9 +469,8 @@ function settingsView() {
     <article class="card settings-card"><h2>Share this cup</h2><p class="prose">Send one link after the draw. It gives every family member the same names, teams, and Golden Boot picks on their Apple device.</p>
       <div class="button-row"><button class="primary" id="share-cup">Share family link</button></div><div class="status" id="share-status">Results and API tokens are never included in the link.</div>
     </article>
-    <article class="card settings-card"><h2>Automatic results</h2><p class="prose">Connect a free football-data.org API token once. The app checks for completed World Cup results whenever it opens and every 30 minutes while in use. Your token stays only on this device.</p>
-      <div class="field"><label>FOOTBALL-DATA.ORG API TOKEN</label><input id="api-key" type="password" value="${escapeHtml(state.apiKey || "")}" placeholder="Paste token"></div>
-      <div class="button-row"><button class="primary" id="sync-results">Save & check now</button></div><div class="status" id="sync-status">${state.lastSync ? `Last checked ${new Date(state.lastSync).toLocaleString()}` : "Add a token to turn on automatic results."}</div>
+    <article class="card settings-card"><h2>Automatic results</h2><p class="prose">Results are shared securely through the Pandya-Smith score service. No API token or setup is needed on this device.</p>
+      <div class="button-row"><button class="primary" id="sync-results">Check for results now</button></div><div class="status" id="sync-status">${state.lastSync ? `Last checked ${new Date(state.lastSync).toLocaleString()}` : "Automatic results are ready."}</div>
     </article>
     <article class="card settings-card"><h2>Install on Apple devices</h2><p class="prose">In Safari, tap Share, then <strong>Add to Home Screen</strong>. It opens full-screen like a regular app on iPhone and iPad. On Mac, choose File, then Add to Dock.</p></article>
     <article class="card settings-card"><h2>Replay the draw</h2><p class="prose">Run a fresh team and Golden Boot draw with the same family names. Existing results will be cleared.</p><button class="secondary" id="replay-draw">Start a new draw</button></article>
@@ -591,22 +590,16 @@ function saveScore() {
 
 async function syncResults() {
   const status=document.querySelector("#sync-status");
-  const key=document.querySelector("#api-key").value.trim();
-  if (!key) { status.textContent="Add an API token first."; return; }
-  state.apiKey=key; saveState();
-  await fetchResults(key,message=>status.textContent=message);
+  await fetchResults(message=>status.textContent=message);
 }
 
-async function fetchResults(key,report=()=>{}) {
+async function fetchResults(report=()=>{}) {
   report("Checking the match feed…");
   try {
-    const headers={"X-Auth-Token":key};
-    const apiBase=location.hostname==="localhost" || location.hostname==="127.0.0.1"
-      ? "https://api.football-data.org/v4/competitions/WC"
-      : "/.netlify/functions/football-data";
+    const apiBase="/.netlify/functions/football-data";
     const [matchResponse,scorerResponse]=await Promise.all([
-      fetch(`${apiBase}${apiBase.startsWith("/")?"?feed=matches":"/matches"}`,{headers}),
-      fetch(`${apiBase}${apiBase.startsWith("/")?"?feed=scorers":"\/scorers?limit=100"}`,{headers})
+      fetch(`${apiBase}?feed=matches`),
+      fetch(`${apiBase}?feed=scorers`)
     ]);
     if(!matchResponse.ok) throw new Error(`Match feed returned ${matchResponse.status}`);
     const data=await matchResponse.json();
@@ -699,7 +692,7 @@ function escapeHtml(value) {
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(()=>{});
 render();
-if (state.drawn && state.apiKey) {
-  setTimeout(()=>fetchResults(state.apiKey),1200);
-  setInterval(()=>fetchResults(state.apiKey),30*60*1000);
+if (state.drawn) {
+  setTimeout(()=>fetchResults(),1200);
+  setInterval(()=>fetchResults(),30*60*1000);
 }
