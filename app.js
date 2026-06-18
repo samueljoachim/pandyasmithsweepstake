@@ -1,6 +1,6 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.4";
+const RELEASE_VERSION = "1.0.6";
 const STORAGE_KEY = "family-cup-2026-final";
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
@@ -21,7 +21,7 @@ const TEAMS = [
   ["H","Spain",1,"🇪🇸"],["H","Cape Verde",4,"🇨🇻"],["H","Saudi Arabia",3,"🇸🇦"],["H","Uruguay",2,"🇺🇾"],
   ["I","France",1,"🇫🇷"],["I","Senegal",2,"🇸🇳"],["I","Iraq",4,"🇮🇶"],["I","Norway",3,"🇳🇴"],
   ["J","Argentina",1,"🇦🇷"],["J","Algeria",3,"🇩🇿"],["J","Austria",2,"🇦🇹"],["J","Jordan",4,"🇯🇴"],
-  ["K","Portugal",1,"🇵🇹"],["K","Uzbekistan",4,"🇺🇿"],["K","Colombia",3,"🇨🇴"],["K","DR Congo",2,"🇨🇩"],
+  ["K","Portugal",1,"🇵🇹"],["K","DR Congo",4,"🇨🇩"],["K","Uzbekistan",3,"🇺🇿"],["K","Colombia",2,"🇨🇴"],
   ["L","England",1,"🏴"],["L","Croatia",2,"🇭🇷"],["L","Ghana",4,"🇬🇭"],["L","Panama",3,"🇵🇦"]
 ].map(([group,name,pot,flag]) => ({ id: slug(name), group, name, pot, flag }));
 
@@ -436,7 +436,7 @@ function teamCard(team) {
 }
 
 function matchesView() {
-  const all = fixtures();
+  const all = fixtures().sort((a,b) => a.date.localeCompare(b.date) || a.group.localeCompare(b.group) || a.id.localeCompare(b.id));
   return `<main><section class="hero"><p class="eyebrow">Results centre</p><h1>Match by match.</h1><p class="lede">Scores calculate instantly. Live sync can be enabled in More; manual entry is always available.</p></section>
     <div class="match-list">${all.map((m,i) => `${i===0 || all[i-1].date!==m.date ? `<div class="section-head"><div><h3>${new Date(`${m.date}T12:00:00`).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</h3></div></div>`:""}${matchCard(m)}`).join("")}</div>
   </main>`;
@@ -616,6 +616,7 @@ async function fetchResults(report=()=>{}) {
       if (local) {
         const reversed=local.home.id!==home.id;
         state.results[local.id]={home:reversed?a:h,away:reversed?h:a,source:"live"};
+        delete state.knockoutResults[String(remote.id)];
       } else {
         state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:String(remote.utcDate||"").slice(0,10)};
       }
