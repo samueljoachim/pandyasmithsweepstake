@@ -1,6 +1,6 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.6";
+const RELEASE_VERSION = "1.0.7";
 const STORAGE_KEY = "family-cup-2026-final";
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
@@ -25,14 +25,20 @@ const TEAMS = [
   ["L","England",1,"🏴"],["L","Croatia",2,"🇭🇷"],["L","Ghana",4,"🇬🇭"],["L","Panama",3,"🇵🇦"]
 ].map(([group,name,pot,flag]) => ({ id: slug(name), group, name, pot, flag }));
 
-const GROUP_DATES = [
-  ["2026-06-11","2026-06-18","2026-06-24"],["2026-06-12","2026-06-18","2026-06-24"],
-  ["2026-06-13","2026-06-19","2026-06-24"],["2026-06-12","2026-06-19","2026-06-25"],
-  ["2026-06-14","2026-06-20","2026-06-25"],["2026-06-14","2026-06-20","2026-06-25"],
-  ["2026-06-15","2026-06-21","2026-06-26"],["2026-06-15","2026-06-21","2026-06-26"],
-  ["2026-06-16","2026-06-22","2026-06-26"],["2026-06-16","2026-06-22","2026-06-27"],
-  ["2026-06-17","2026-06-23","2026-06-27"],["2026-06-17","2026-06-23","2026-06-27"]
-];
+const FIXTURE_DATES = {
+  "A-1-1":"2026-06-11","A-1-2":"2026-06-12","A-2-1":"2026-06-19","A-2-2":"2026-06-18","A-3-1":"2026-06-25","A-3-2":"2026-06-25",
+  "B-1-1":"2026-06-12","B-1-2":"2026-06-13","B-2-1":"2026-06-18","B-2-2":"2026-06-18","B-3-1":"2026-06-24","B-3-2":"2026-06-24",
+  "C-1-1":"2026-06-13","C-1-2":"2026-06-14","C-2-1":"2026-06-20","C-2-2":"2026-06-19","C-3-1":"2026-06-24","C-3-2":"2026-06-24",
+  "D-1-1":"2026-06-13","D-1-2":"2026-06-14","D-2-1":"2026-06-19","D-2-2":"2026-06-20","D-3-1":"2026-06-26","D-3-2":"2026-06-26",
+  "E-1-1":"2026-06-14","E-1-2":"2026-06-14","E-2-1":"2026-06-20","E-2-2":"2026-06-21","E-3-1":"2026-06-25","E-3-2":"2026-06-25",
+  "F-1-1":"2026-06-14","F-1-2":"2026-06-15","F-2-1":"2026-06-20","F-2-2":"2026-06-21","F-3-1":"2026-06-25","F-3-2":"2026-06-25",
+  "G-1-1":"2026-06-15","G-1-2":"2026-06-16","G-2-1":"2026-06-21","G-2-2":"2026-06-22","G-3-1":"2026-06-27","G-3-2":"2026-06-27",
+  "H-1-1":"2026-06-15","H-1-2":"2026-06-15","H-2-1":"2026-06-21","H-2-2":"2026-06-21","H-3-1":"2026-06-27","H-3-2":"2026-06-27",
+  "I-1-1":"2026-06-16","I-1-2":"2026-06-16","I-2-1":"2026-06-22","I-2-2":"2026-06-23","I-3-1":"2026-06-26","I-3-2":"2026-06-26",
+  "J-1-1":"2026-06-17","J-1-2":"2026-06-17","J-2-1":"2026-06-22","J-2-2":"2026-06-23","J-3-1":"2026-06-28","J-3-2":"2026-06-28",
+  "K-1-1":"2026-06-17","K-1-2":"2026-06-18","K-2-1":"2026-06-23","K-2-2":"2026-06-24","K-3-1":"2026-06-27","K-3-2":"2026-06-27",
+  "L-1-1":"2026-06-17","L-1-2":"2026-06-17","L-2-1":"2026-06-23","L-2-2":"2026-06-23","L-3-1":"2026-06-27","L-3-2":"2026-06-27"
+};
 
 const state = loadState();
 importSharedCup();
@@ -57,7 +63,16 @@ function slug(value) {
 function yesterdayISO() {
   const date=new Date();
   date.setDate(date.getDate()-1);
-  return date.toISOString().slice(0,10);
+  return localISODate(date);
+}
+
+function localISODate(value) {
+  const date=new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value||"").slice(0,10);
+  const year=date.getFullYear();
+  const month=String(date.getMonth()+1).padStart(2,"0");
+  const day=String(date.getDate()).padStart(2,"0");
+  return `${year}-${month}-${day}`;
 }
 
 function loadState() {
@@ -172,10 +187,10 @@ function fixtures() {
   return Array.from({length:12}, (_,gi) => {
     const group = String.fromCharCode(65+gi);
     const teams = TEAMS.filter(t => t.group === group);
-    return pairings.flatMap((round,ri) => round.map((pair,mi) => ({
-      id:`${group}-${ri+1}-${mi+1}`, group, round:ri+1, date:GROUP_DATES[gi][ri],
-      home:teams[pair[0]], away:teams[pair[1]]
-    })));
+    return pairings.flatMap((round,ri) => round.map((pair,mi) => {
+      const id=`${group}-${ri+1}-${mi+1}`;
+      return {id, group, round:ri+1, date:FIXTURE_DATES[id], home:teams[pair[0]], away:teams[pair[1]]};
+    }));
   }).flat();
 }
 
@@ -229,7 +244,7 @@ function datedCompletedMatches() {
   const groupMatches=fixtures().flatMap(match => {
     const result=state.results[match.id];
     if (!result || result.home === "" || result.away === "") return [];
-    return [{...match,homeScore:Number(result.home),awayScore:Number(result.away),stage:`Group ${match.group}`}];
+    return [{...match,date:result.date||match.date,homeScore:Number(result.home),awayScore:Number(result.away),stage:`Group ${match.group}`}];
   });
   const knockoutMatches=Object.entries(state.knockoutResults || {}).flatMap(([id,result]) => {
     const home=TEAMS.find(team=>team.id===result.home), away=TEAMS.find(team=>team.id===result.away);
@@ -436,7 +451,8 @@ function teamCard(team) {
 }
 
 function matchesView() {
-  const all = fixtures().sort((a,b) => a.date.localeCompare(b.date) || a.group.localeCompare(b.group) || a.id.localeCompare(b.id));
+  const all = fixtures().map(match=>({...match,date:state.results[match.id]?.date||match.date}))
+    .sort((a,b) => a.date.localeCompare(b.date) || a.group.localeCompare(b.group) || a.id.localeCompare(b.id));
   return `<main><section class="hero"><p class="eyebrow">Results centre</p><h1>Match by match.</h1><p class="lede">Scores calculate instantly. Live sync can be enabled in More; manual entry is always available.</p></section>
     <div class="match-list">${all.map((m,i) => `${i===0 || all[i-1].date!==m.date ? `<div class="section-head"><div><h3>${new Date(`${m.date}T12:00:00`).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</h3></div></div>`:""}${matchCard(m)}`).join("")}</div>
   </main>`;
@@ -604,28 +620,32 @@ async function fetchResults(report=()=>{}) {
     if(!matchResponse.ok) throw new Error(`Match feed returned ${matchResponse.status}`);
     const data=await matchResponse.json();
     let count=0;
+    let groupCount=0;
+    const liveAdvancements={};
     (data.matches||[]).forEach(remote => {
       const home=matchTeam(remote.homeTeam?.name), away=matchTeam(remote.awayTeam?.name);
       if (!home || !away) return;
-      markStage(home, remote.stage);
-      markStage(away, remote.stage);
+      markStage(home, remote.stage, liveAdvancements);
+      markStage(away, remote.stage, liveAdvancements);
       if (remote.status !== "FINISHED") return;
       const local=fixtures().find(m=>m.home.id===home?.id && m.away.id===away?.id) || fixtures().find(m=>m.home.id===away?.id && m.away.id===home?.id);
       const h=remote.score?.fullTime?.home, a=remote.score?.fullTime?.away;
       if(h==null || a==null) return;
       if (local) {
         const reversed=local.home.id!==home.id;
-        state.results[local.id]={home:reversed?a:h,away:reversed?h:a,source:"live"};
+        state.results[local.id]={home:reversed?a:h,away:reversed?h:a,date:localISODate(remote.utcDate||local.date),source:"live"};
         delete state.knockoutResults[String(remote.id)];
+        groupCount++;
       } else {
-        state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:String(remote.utcDate||"").slice(0,10)};
+        state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:localISODate(remote.utcDate)};
       }
       if (remote.stage === "FINAL") {
         const winner = h > a ? home : a > h ? away : matchTeam(remote.score?.winner === "HOME_TEAM" ? remote.homeTeam?.name : remote.awayTeam?.name);
-        if (winner) state.advancements[winner.id] = {...state.advancements[winner.id], winner:true};
+        if (winner) liveAdvancements[winner.id] = {...liveAdvancements[winner.id], winner:true};
       }
       count++;
     });
+    state.advancements=liveAdvancements;
     if (scorerResponse.ok) {
       const scorerData=await scorerResponse.json();
       STRIKERS.forEach(striker => {
@@ -634,7 +654,7 @@ async function fetchResults(report=()=>{}) {
       });
     }
     state.lastSync=new Date().toISOString(); saveState();
-    report(`Up to date. ${count} completed results found.`);
+    report(`Up to date. ${groupCount}/72 group results verified${count>groupCount?` · ${count-groupCount} knockout results added`:""}.`);
     if (currentView !== "settings") render();
   } catch(error) {
     report(`Could not update: ${error.message}. Manual scoring still works.`);
@@ -674,15 +694,15 @@ function shiftDate(value,days) {
   return date.toISOString().slice(0,10);
 }
 
-function markStage(team, remoteStage) {
+function markStage(team, remoteStage, advancements=state.advancements) {
   const stageMap={LAST_32:"r32",ROUND_OF_32:"r32",LAST_16:"r16",ROUND_OF_16:"r16",QUARTER_FINALS:"qf",SEMI_FINALS:"sf",THIRD_PLACE:"sf",FINAL:"final"};
   const stage=stageMap[remoteStage];
-  if (stage) state.advancements[team.id]={...state.advancements[team.id],[stage]:true};
+  if (stage) advancements[team.id]={...advancements[team.id],[stage]:true};
 }
 
 function matchTeam(remoteName="") {
   if (!remoteName) return undefined;
-  const aliases={"USA":"United States","Korea Republic":"South Korea","Côte d’Ivoire":"Ivory Coast","Congo DR":"DR Congo","Türkiye":"Türkiye","Bosnia-Herzegovina":"Bosnia & Herzegovina"};
+  const aliases={"USA":"United States","Korea Republic":"South Korea","Côte d’Ivoire":"Ivory Coast","Congo DR":"DR Congo","Turkey":"Türkiye","Türkiye":"Türkiye","Bosnia-Herzegovina":"Bosnia & Herzegovina","Cape Verde Islands":"Cape Verde"};
   const target=aliases[remoteName]||remoteName;
   return TEAMS.find(t=>slug(t.name)===slug(target));
 }
