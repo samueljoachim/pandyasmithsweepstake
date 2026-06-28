@@ -1,5 +1,5 @@
-const CACHE = "pandya-smith-super-sweepstake-v9";
-const ASSETS = ["./","index.html","styles.css","app.js","manifest.webmanifest","icon.svg"];
+const CACHE = "pandya-smith-super-sweepstake-v12";
+const ASSETS = ["./","index.html","styles.css","app.js","manifest.webmanifest","icon.svg","avatars/dadtips.webp","avatars/mumps.webp","avatars/jay.webp","avatars/mani.webp"];
 
 self.addEventListener("install", event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS)));

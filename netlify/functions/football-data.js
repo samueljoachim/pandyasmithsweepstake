@@ -19,8 +19,8 @@ exports.handler = async function handler(event) {
       statusCode:response.status,
       headers:{
         "Content-Type":response.headers.get("content-type") || "application/json",
-        "Cache-Control":"public, max-age=60, s-maxage=600, stale-while-revalidate=3600",
-        "Netlify-CDN-Cache-Control":"public, durable, s-maxage=600, stale-while-revalidate=3600"
+        "Cache-Control":"public, max-age=60, s-maxage=300, stale-while-revalidate=1800",
+        "Netlify-CDN-Cache-Control":"public, durable, s-maxage=300, stale-while-revalidate=1800"
       },
       body
     };

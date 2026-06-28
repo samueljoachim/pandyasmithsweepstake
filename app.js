@@ -1,7 +1,13 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.8";
+const RELEASE_VERSION = "1.1.1";
 const STORAGE_KEY = "family-cup-2026-final";
+const MEMBER_AVATARS = {
+  "dadtips":"avatars/dadtips.webp",
+  "mumps":"avatars/mumps.webp",
+  "jay":"avatars/jay.webp",
+  "mani":"avatars/mani.webp"
+};
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
   {id:"kane", name:"Harry Kane", team:"England", flag:"🏴"},
@@ -9,6 +15,21 @@ const STRIKERS = [
   {id:"vinicius", name:"Vinícius Júnior", team:"Brazil", flag:"🇧🇷"}
 ];
 const GOLDEN_GOAL_CAP = 6;
+const OUTRIGHT_ODDS = {
+  "France":4.5,"Spain":6,"England":7,"Argentina":7,"Portugal":10,"Brazil":11,"Germany":13,
+  "Netherlands":17,"Norway":29,"Morocco":29,"United States":29,"Japan":34,"Mexico":41,
+  "Colombia":41,"Belgium":51,"Switzerland":67,"Canada":101,"Sweden":101,"Ivory Coast":101,
+  "Croatia":101,"Australia":126,"Austria":126,"Senegal":126,"Paraguay":201,"Egypt":201,
+  "Ecuador":251,"Ghana":301,"DR Congo":401,"Bosnia & Herzegovina":401,"Cape Verde":501,
+  "Algeria":501,"South Africa":751
+};
+const KNOCKOUT_STAGES = [
+  {id:"LAST_32",label:"Last 32",short:"R32",dates:"28 Jun–4 Jul",matches:16,next:"Last 16",bonus:4},
+  {id:"LAST_16",label:"Last 16",short:"R16",dates:"4–7 Jul",matches:8,next:"Quarter-finals",bonus:5},
+  {id:"QUARTER_FINALS",label:"Quarter-finals",short:"QF",dates:"9–12 Jul",matches:4,next:"Semi-finals",bonus:6},
+  {id:"SEMI_FINALS",label:"Semi-finals",short:"SF",dates:"14–15 Jul",matches:2,next:"Final",bonus:8},
+  {id:"FINAL",label:"Final",short:"F",dates:"19 Jul",matches:1,next:"World champion",bonus:10}
+];
 
 const TEAMS = [
   ["A","Mexico",1,"🇲🇽"],["A","South Africa",3,"🇿🇦"],["A","South Korea",2,"🇰🇷"],["A","Czechia",4,"🇨🇿"],
@@ -49,6 +70,7 @@ let editingTeam = null;
 let editingStriker = null;
 let drawTimer = null;
 let recapDate = yesterdayISO();
+let matchMode = "knockout";
 
 if (state.drawn && Object.keys(state.goldenAssignments || {}).length !== STRIKERS.length) {
   const owners = shuffle([0,1,2,3]);
@@ -90,7 +112,7 @@ function paperWindowDate(value) {
 function loadState() {
   const fresh = {
     members: MEMBERS.map((name,i) => ({ id:i, name, color:COLORS[i] })),
-    assignments: {}, drawn:false, results:{}, knockoutResults:{}, advancements:{}, apiKey:"",
+    assignments: {}, drawn:false, results:{}, knockoutFixtures:{}, knockoutResults:{}, advancements:{}, apiKey:"",
     goldenAssignments:{}, goldenGoals:{}, drawStarted:false, ceremonyOrder:[], drawIndex:0,
     lastSync:null
   };
@@ -114,7 +136,7 @@ function importSharedCup() {
     state.members=shared.members.map((name,i)=>({id:i,name:String(name).slice(0,18)||MEMBERS[i],color:COLORS[i]}));
     state.assignments=shared.assignments;
     state.goldenAssignments=shared.goldenAssignments || {};
-    state.goldenGoals={}; state.results={}; state.knockoutResults={}; state.advancements={};
+    state.goldenGoals={}; state.results={}; state.knockoutFixtures={}; state.knockoutResults={}; state.advancements={};
     state.drawn=true; state.drawStarted=false; state.ceremonyOrder=[]; state.drawIndex=0; state.lastSync=null;
     localStorage.setItem(`${STORAGE_KEY}-share-id`,shareId);
     saveState();
@@ -274,7 +296,27 @@ function datedCompletedMatches() {
 }
 
 function stageLabel(stage="") {
-  return ({LAST_32:"Round of 32",ROUND_OF_32:"Round of 32",LAST_16:"Round of 16",ROUND_OF_16:"Round of 16",QUARTER_FINALS:"Quarter-final",SEMI_FINALS:"Semi-final",THIRD_PLACE:"Third place",FINAL:"Final"})[stage] || "Knockout";
+  return ({LAST_32:"Last 32",ROUND_OF_32:"Last 32",LAST_16:"Last 16",ROUND_OF_16:"Last 16",QUARTER_FINALS:"Quarter-final",SEMI_FINALS:"Semi-final",THIRD_PLACE:"Third place",FINAL:"Final"})[stage] || "Knockout";
+}
+
+function canonicalStage(stage="") {
+  return ({ROUND_OF_32:"LAST_32",ROUND_OF_16:"LAST_16"})[stage]||stage;
+}
+
+function knockoutFixtures() {
+  return Object.values(state.knockoutFixtures||{}).sort((a,b)=>String(a.utcDate||"").localeCompare(String(b.utcDate||"")));
+}
+
+function fixtureDateLabel(value) {
+  const date=new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  return date.toLocaleDateString("en-GB",{weekday:"short",day:"numeric",month:"short"});
+}
+
+function fixtureTimeLabel(value) {
+  const date=new Date(value);
+  if (Number.isNaN(date.getTime())) return "TBC";
+  return date.toLocaleTimeString("en-GB",{hour:"2-digit",minute:"2-digit"});
 }
 
 function dailyRecap(date) {
@@ -306,16 +348,199 @@ function memberGoldenScore(memberId) {
     .reduce((sum,s) => sum + Math.min(Number(state.goldenGoals[s.id] || 0), GOLDEN_GOAL_CAP), 0);
 }
 
+function avatarMarkup(member,className="") {
+  const src=MEMBER_AVATARS[slug(member.name)];
+  const initials=member.name.split(/\s+/).filter(Boolean).slice(0,2).map(part=>part[0]).join("").toUpperCase()||String(member.id+1);
+  return src ? `<img class="family-avatar ${className}" src="${src}" alt="${escapeHtml(member.name)} caricature">`
+    : `<div class="family-avatar avatar-initials ${className}" style="--member:${member.color}">${escapeHtml(initials)}</div>`;
+}
+
+function teamFormRating(team) {
+  let wins=0,draws=0,gf=0,ga=0;
+  fixtures().forEach(match=>{
+    const result=state.results[match.id];
+    if (!result || result.home==="" || result.away==="") return;
+    const isHome=match.home.id===team.id, isAway=match.away.id===team.id;
+    if (!isHome&&!isAway) return;
+    const scored=Number(isHome?result.home:result.away), conceded=Number(isHome?result.away:result.home);
+    gf+=scored; ga+=conceded;
+    if (scored>conceded) wins++;
+    else if (scored===conceded) draws++;
+  });
+  return wins*4+draws*1.5+(gf-ga)*.7;
+}
+
+function teamProjectionRating(team) {
+  const odds=OUTRIGHT_ODDS[team.name]||1001;
+  return Math.max(28,Math.min(98,105-Math.log(odds)*11+teamFormRating(team)));
+}
+
+function knockoutWinnerId(match) {
+  if (match.winner==="HOME_TEAM") return match.home;
+  if (match.winner==="AWAY_TEAM") return match.away;
+  if (Number(match.homeScore)>Number(match.awayScore)) return match.home;
+  if (Number(match.awayScore)>Number(match.homeScore)) return match.away;
+  if (Number(match.penaltyHome)>Number(match.penaltyAway)) return match.home;
+  if (Number(match.penaltyAway)>Number(match.penaltyHome)) return match.away;
+  return "";
+}
+
+function aliveTeams() {
+  const firstRound=knockoutFixtures().filter(match=>canonicalStage(match.stage)==="LAST_32");
+  const entrants=new Set(firstRound.flatMap(match=>[match.home,match.away]));
+  if (!entrants.size) TEAMS.filter(team=>state.advancements[team.id]?.r32).forEach(team=>entrants.add(team.id));
+  Object.values(state.knockoutResults||{}).forEach(match=>{
+    const winner=knockoutWinnerId(match);
+    if (!winner) return;
+    entrants.delete(winner===match.home?match.away:match.home);
+    entrants.add(winner);
+  });
+  return TEAMS.filter(team=>entrants.has(team.id));
+}
+
+function projectionSeed() {
+  const source=JSON.stringify({
+    group:state.results,
+    knockout:state.knockoutResults,
+    golden:state.goldenGoals
+  });
+  let hash=2166136261;
+  for (let i=0;i<source.length;i++) {
+    hash^=source.charCodeAt(i);
+    hash=Math.imul(hash,16777619);
+  }
+  return hash>>>0;
+}
+
+function seededRandom(seed) {
+  let value=seed>>>0;
+  return () => {
+    value+=0x6D2B79F5;
+    let result=value;
+    result=Math.imul(result^(result>>>15),result|1);
+    result^=result+Math.imul(result^(result>>>7),result|61);
+    return ((result^(result>>>14))>>>0)/4294967296;
+  };
+}
+
+function poisson(lambda,random) {
+  const limit=Math.exp(-lambda);
+  let product=1,count=0;
+  do { count++; product*=random(); } while (product>limit&&count<9);
+  return count-1;
+}
+
+function projectSweepstake() {
+  const members=state.members.map(member=>({...member,current:memberScore(member.id),wins:0,total:0}));
+  const alive=aliveTeams();
+  const finished=Object.values(state.knockoutResults||{});
+  const averageRating=alive.length ? alive.reduce((sum,team)=>sum+teamProjectionRating(team),0)/alive.length : 60;
+  const progression=[4,5,6,8,10];
+  const simulations=2500;
+  const random=seededRandom(projectionSeed());
+
+  for (let simulation=0;simulation<simulations;simulation++) {
+    const scores=members.map(member=>member.current);
+    const simulatedGolden=Object.fromEntries(STRIKERS.map(striker=>[striker.id,Number(state.goldenGoals[striker.id]||0)]));
+    alive.forEach(team=>{
+      const ownerId=state.assignments[team.id];
+      if (!Number.isInteger(ownerId)) return;
+      const rating=teamProjectionRating(team);
+      const completed=finished.filter(match=>match.home===team.id||match.away===team.id).length;
+      const remaining=Math.max(0,5-completed);
+      for (let round=0;round<remaining;round++) {
+        const opponentRating=averageRating+round*2;
+        const winChance=1/(1+Math.exp((opponentRating-rating)/13));
+        const won=random()<winChance;
+        let goalsFor=poisson(.65+rating/75,random);
+        let goalsAgainst=poisson(.7+opponentRating/82,random);
+        if (won&&goalsFor<=goalsAgainst) goalsFor=goalsAgainst+1;
+        if (!won&&goalsAgainst<=goalsFor) goalsAgainst=goalsFor+1;
+        scores[ownerId]+=(won?5:0)+Math.min(goalsFor,4)+(goalsAgainst===0?1:0)+(won&&team.pot>=3?2:0);
+
+        const striker=STRIKERS.find(item=>item.team===team.name);
+        if (striker&&simulatedGolden[striker.id]<GOLDEN_GOAL_CAP&&random()<.42) {
+          simulatedGolden[striker.id]++;
+          const strikerOwner=state.goldenAssignments[striker.id];
+          if (Number.isInteger(strikerOwner)) scores[strikerOwner]++;
+        }
+
+        if (!won) break;
+        scores[ownerId]+=progression[Math.min(completed+round,progression.length-1)];
+      }
+    });
+
+    const best=Math.max(...scores);
+    const winners=scores.map((score,index)=>score===best?index:-1).filter(index=>index>=0);
+    members[winners[Math.floor(random()*winners.length)]].wins++;
+    scores.forEach((score,index)=>members[index].total+=score);
+  }
+
+  return members.map(member=>({
+    ...member,
+    chance:member.wins/simulations*100,
+    projected:member.total/simulations,
+    aliveTeams:alive.filter(team=>state.assignments[team.id]===member.id).length
+  })).sort((a,b)=>b.chance-a.chance||b.projected-a.projected);
+}
+
+function forecastView() {
+  const finalResult=Object.values(state.knockoutResults||{}).find(match=>canonicalStage(match.stage)==="FINAL"&&match.status==="FINISHED");
+  if (finalResult) return celebrationView();
+  const ranking=projectSweepstake();
+  const podium=[ranking[1],ranking[0],ranking[2]].filter(Boolean);
+  const fourth=ranking[3];
+  const completed=Object.keys(state.knockoutResults||{}).length;
+  return `<main class="forecast-page">
+    <section class="forecast-hero"><div><p class="eyebrow">Live sweepstake forecast</p><h1>Who has the<br>best route?</h1><p class="lede">A live projection combining current family points, market strength, tournament form and every team still standing.</p></div><div class="forecast-stamp"><strong>${completed+72}</strong><span>results modelled</span></div></section>
+    <div class="forecast-status"><i></i><strong>Updated with the latest result feed</strong><span>2,500 remaining-tournament simulations</span></div>
+    <section class="projection-podium">${podium.map((entry,index)=>projectionPodiumCard(entry,index===1?1:index===0?2:3)).join("")}</section>
+    ${fourth?`<article class="chasing-card" style="--member:${fourth.color}">${avatarMarkup(fourth,"small")}<div><p class="eyebrow">Still in the hunt</p><h3>${escapeHtml(fourth.name)}</h3><span>${fourth.aliveTeams} team${fourth.aliveTeams===1?"":"s"} still alive · projected ${fourth.projected.toFixed(0)} pts</span></div><strong>${formatChance(fourth.chance)}</strong></article>`:""}
+    <article class="forecast-note"><strong>How the forecast works</strong><p>Current scores are locked in. Remaining matches are simulated using an outright-odds strength baseline, group-stage form, seed level, surviving teams and progression bonuses. It is a family-game forecast, not betting advice.</p></article>
+  </main>`;
+}
+
+function projectionPodiumCard(entry,place) {
+  return `<article class="projection-place place-${place}" style="--member:${entry.color}">
+    <div class="podium-medal">${place}</div>${place===1?`<div class="projection-crown">♛</div>`:""}
+    ${avatarMarkup(entry)}<h2>${escapeHtml(entry.name)}</h2>
+    <div class="win-chance"><strong>${formatChance(entry.chance)}</strong><span>projected chance</span></div>
+    <p>${entry.aliveTeams} team${entry.aliveTeams===1?"":"s"} alive · ${entry.projected.toFixed(0)} projected pts</p>
+    <div class="podium-block"><span>${place===1?"Forecast leader":place===2?"Second favourite":"Third favourite"}</span></div>
+  </article>`;
+}
+
+function formatChance(value) {
+  if (value>0&&value<1) return "<1%";
+  return `${Math.round(value)}%`;
+}
+
+function celebrationView() {
+  const ranking=state.members.map(member=>({...member,score:memberScore(member.id)})).sort((a,b)=>b.score-a.score);
+  const podium=[ranking[1],ranking[0],ranking[2]].filter(Boolean);
+  const fourth=ranking[3];
+  return `<main class="celebration-page">
+    <div class="fireworks" aria-hidden="true">${Array.from({length:12},(_,index)=>`<i style="--i:${index}"></i>`).join("")}</div>
+    <section class="champion-banner"><p class="eyebrow">The final whistle</p><div class="champion-crown">♛</div><h1>${escapeHtml(ranking[0].name)}<br><span>wins the sweepstake!</span></h1><p>${ranking[0].score} points and family bragging rights until the next World Cup.</p></section>
+    <section class="projection-podium final-podium">${podium.map((entry,index)=>finalPodiumCard(entry,index===1?1:index===0?2:3)).join("")}</section>
+    ${fourth?`<article class="better-luck" style="--member:${fourth.color}"><div class="sad-face">☹</div>${avatarMarkup(fourth,"small")}<div><p class="eyebrow">Fourth place</p><h2>Bad luck, ${escapeHtml(fourth.name)}.</h2><p>${fourth.score} points. Better luck next time.</p></div></article>`:""}
+  </main>`;
+}
+
+function finalPodiumCard(entry,place) {
+  return `<article class="projection-place place-${place}" style="--member:${entry.color}">${place===1?`<div class="projection-crown">♛</div>`:""}<div class="podium-medal">${place}</div>${avatarMarkup(entry)}<h2>${escapeHtml(entry.name)}</h2><div class="win-chance"><strong>${entry.score}</strong><span>final points</span></div><div class="podium-block"><span>${place===1?"Champion":place===2?"Runner-up":"Third place"}</span></div></article>`;
+}
+
 function topbar() {
   return `<header class="topbar">
     <div class="brand"><div class="brand-mark">◆</div><div>Pandya-Smith<small>Family World Cup Super Sweepstake</small></div></div>
-    ${state.drawn ? `<div class="sync-pill"><i></i>${state.lastSync ? `Updated ${new Date(state.lastSync).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}` : "Ready for kick-off"}</div>` : ""}
+    ${state.drawn ? `<div class="topbar-status"><div class="family-stack">${state.members.map(member=>avatarMarkup(member,"header-avatar")).join("")}</div><div class="sync-pill"><i></i>${state.lastSync ? `Updated ${new Date(state.lastSync).toLocaleDateString("en-GB",{day:"numeric",month:"short"})}` : "Ready for kick-off"}</div></div>` : ""}
   </header>`;
 }
 
 function nav() {
   if (!state.drawn) return "";
-  const items = [["home","▤","Table"],["recap","▰","Paper"],["teams","◉","Teams"],["matches","▦","Matches"],["rules","✦","Scoring"],["settings","⚙","More"]];
+  const items = [["home","▤","Table"],["forecast","♛","Forecast"],["recap","▰","Paper"],["teams","◉","Teams"],["matches","▦","Matches"],["rules","✦","Scoring"],["settings","⚙","More"]];
   return `<nav class="nav">${items.map(([id,icon,label]) => `<button data-view="${id}" class="${currentView===id?"active":""}"><span>${icon}</span>${label}</button>`).join("")}</nav>`;
 }
 
@@ -358,7 +583,7 @@ function drawView() {
       ${subject ? `<article class="reveal-card ${isGolden?"golden-reveal":""}" style="--member:${member.color}">
         <div class="reveal-kicker">${isGolden ? "Golden Boot pick" : `Group ${subject.group} · Pot ${subject.pot}`}</div>
         <div class="reveal-flag">${subject.flag}</div><h1>${subject.name}</h1>${isGolden?`<p>${subject.team} · 1 point per goal</p>`:""}
-        <div class="allocated-to">goes to <strong>${escapeHtml(member.name)}</strong><i style="background:${member.color}"></i></div>
+        <div class="allocated-to">${avatarMarkup(member,"allocation-avatar")}<span>goes to <strong>${escapeHtml(member.name)}</strong></span></div>
       </article>` : `<div class="waiting-card"><strong>The hat is ready.</strong><span>Tap below to reveal the first team.</span></div>`}
     </div>
     <div class="ceremony-controls">${complete ? `<button class="primary" id="finish-draw">See the family league</button>` :
@@ -369,7 +594,7 @@ function drawView() {
       const visible=memberTeams.filter(team=>revealedTeamIds.has(team.id));
       const striker=STRIKERS.find(item=>state.goldenAssignments[item.id]===member.id && revealed.some(entry=>entry.type==="striker"&&entry.id===item.id));
       return `<article class="draw-family-card" style="--member:${member.color}">
-        <header><div><span class="member-disc"></span><strong>${escapeHtml(member.name)}</strong></div><b>${visible.length}<small>/12</small></b></header>
+        <header><div>${avatarMarkup(member,"draw-avatar")}<strong>${escapeHtml(member.name)}</strong></div><b>${visible.length}<small>/12</small></b></header>
         <div class="draw-team-slots">${memberTeams.map(team => revealedTeamIds.has(team.id)
           ? `<div class="draw-team-token ${team.id===latestTeamId?"just-drawn":""}" title="${team.name}"><span>${team.flag}</span><small>${team.name}</small></div>`
           : `<div class="draw-team-token empty-token"><span>·</span></div>`).join("")}</div>
@@ -382,14 +607,15 @@ function drawView() {
 function homeView() {
   const ranking = state.members.map(m => ({...m, score:memberScore(m.id)})).sort((a,b)=>b.score-a.score);
   const played = Object.values(state.results).filter(r => r.home !== "" && r.away !== "").length + Object.keys(state.knockoutResults || {}).length;
-  const next = fixtures().filter(m => !state.results[m.id] || state.results[m.id].home === "").slice(0,4);
+  const nextKnockout=knockoutFixtures().filter(match=>match.status!=="FINISHED").slice(0,4);
+  const nextGroup=fixtures().filter(m => !state.results[m.id] || state.results[m.id].home === "").slice(0,4);
   return `<main>
     <section class="hero"><div class="hero-line"><div><p class="eyebrow">The family league</p><h1>${played ? "Every point<br>counts." : "Game on."}</h1><p class="lede">${played ? `${played} matches played. The table updates with every result.` : "Twelve teams and one Golden Boot striker each. Now the football decides it."}</p></div><div class="hero-stat"><strong>${played}/104</strong><span>matches played</span></div></div></section>
     <div class="grid score-grid">${ranking.map((m,i) => scoreCard(m,i)).join("")}</div>
     <div class="section-head"><div><h2>League table</h2><p>Team points plus the small Golden Boot bonus.</p></div></div>
     <div class="card league-table">
       <div class="league-row league-header"><span>Pos</span><span>Player</span><span>Teams</span><span>Golden</span><span>Pts</span></div>
-      ${ranking.map((m,i)=>`<div class="league-row"><span class="league-pos">${i+1}</span><span class="league-name"><i style="background:${m.color}"></i>${escapeHtml(m.name)}</span><span>${memberTeamScore(m.id)}</span><span class="gold-cell">+${memberGoldenScore(m.id)}</span><strong>${m.score}</strong></div>`).join("")}
+      ${ranking.map((m,i)=>`<div class="league-row"><span class="league-pos">${i+1}</span><span class="league-name">${avatarMarkup(m,"table-avatar")}<b>${escapeHtml(m.name)}</b></span><span>${memberTeamScore(m.id)}</span><span class="gold-cell">+${memberGoldenScore(m.id)}</span><strong>${m.score}</strong></div>`).join("")}
     </div>
     <div class="section-head"><div><h2>Golden Boot race</h2><p>One point per goal, capped at six per striker.</p></div></div>
     <div class="grid golden-grid">${STRIKERS.map(strikerCard).join("")}</div>
@@ -397,8 +623,8 @@ function homeView() {
       <div><p class="eyebrow">The Morning Paper</p><h2>Yesterday’s family headlines</h2><p>A match-by-match account of who scored what, delivered in one tidy page.</p></div>
       <button class="secondary" data-view="recap">Read the recap</button>
     </article>
-    <div class="section-head"><div><h2>${played ? "Coming up" : "Opening fixtures"}</h2><p>Tap a match to add or change the score.</p></div><button class="text-button" data-view="matches">All matches</button></div>
-    <div class="match-list">${next.map(matchCard).join("")}</div>
+    <div class="section-head"><div><h2>${nextKnockout.length ? "Knockout matches coming up" : played ? "Coming up" : "Opening fixtures"}</h2><p>${nextKnockout.length ? "The road to the final is now live." : "Tap a group match to add or change the score."}</p></div><button class="text-button" data-view="matches">Full knockout path</button></div>
+    <div class="${nextKnockout.length?"knockout-home-grid":"match-list"}">${nextKnockout.length ? nextKnockout.map(knockoutFixtureCard).join("") : nextGroup.map(matchCard).join("")}</div>
   </main>`;
 }
 
@@ -406,7 +632,7 @@ function scoreCard(member, rank) {
   const teams = TEAMS.filter(t => state.assignments[t.id] === member.id);
   const active = teams.filter(t => !state.advancements[t.id]?.eliminated).length;
   return `<article class="card score-card ${rank===0?"leader":""}" style="--member:${member.color}">
-    <div class="rank">${rank===0 ? "Leading" : `#${rank+1}`}</div>
+    <div class="score-card-top">${avatarMarkup(member,"score-avatar")}<div class="rank">${rank===0 ? "Leading" : `#${rank+1}`}</div></div>
     <div class="member-name">${escapeHtml(member.name)}</div>
     <div class="points">${member.score}<small> PTS</small></div>
     <div class="mini-teams">${active} teams · ${memberGoldenScore(member.id)} golden bonus</div>
@@ -418,7 +644,7 @@ function strikerCard(striker) {
   const goals=Number(state.goldenGoals[striker.id]||0);
   return `<article class="card striker-card" data-striker="${striker.id}" style="--member:${member.color}">
     <div class="striker-flag">${striker.flag}</div><div><div class="pot-tag">GOLDEN BOOT PICK</div><h3>${striker.name}</h3><p>${escapeHtml(member.name)} · ${striker.team}</p></div>
-    <div class="goal-count"><strong>${goals}</strong><span>goals</span></div>
+    ${avatarMarkup(member,"owner-avatar")}<div class="goal-count"><strong>${goals}</strong><span>goals</span></div>
   </article>`;
 }
 
@@ -432,7 +658,7 @@ function recapView() {
     <section class="paper-masthead"><div class="paper-rule"></div><p>Pandya-Smith Super Sweepstake · Morning Edition</p><h1>The Morning<br>Paper</h1><div class="paper-date">${dateLabel}</div><div class="paper-rule"></div></section>
     <div class="recap-date-bar"><button class="secondary" id="previous-day">←</button><input id="recap-date" type="date" value="${recapDate}"><button class="secondary" id="next-day">→</button></div>
     ${recap.matches.length ? `<section class="paper-lead"><p class="eyebrow">${recap.matches.length} match${recap.matches.length===1?"":"es"} reviewed · 2pm–5am edition</p><h2>${escapeHtml(headline)}.</h2><p>${leaders.length===1 ? `${escapeHtml(leaders[0].name)} collected ${leaders[0].points} points from the evening’s football.` : leaders.length>1 ? `The leading score was ${leaders[0].points} points apiece.` : "No family points were awarded."}</p></section>
-      <div class="daily-podium">${recap.members.map((member,i)=>`<article class="${i===0&&member.points?"day-winner":""}" style="--member:${member.color}"><span>${i+1}</span><div><b>${escapeHtml(member.name)}</b><small>${member.entries.length} scoring team${member.entries.length===1?"":"s"}</small></div><strong>+${member.points}</strong></article>`).join("")}</div>
+      <div class="daily-podium">${recap.members.map((member,i)=>`<article class="${i===0&&member.points?"day-winner":""}" style="--member:${member.color}"><span>${i+1}</span>${avatarMarkup(member,"paper-avatar")}<div><b>${escapeHtml(member.name)}</b><small>${member.entries.length} scoring team${member.entries.length===1?"":"s"}</small></div><strong>+${member.points}</strong></article>`).join("")}</div>
       <div class="paper-columns">
         <section><div class="section-head"><div><h2>Match reports</h2></div></div>${recap.matches.map(recapMatchCard).join("")}</section>
         <aside><div class="section-head"><div><h2>Points ledger</h2></div></div>${recap.members.map(memberLedger).join("")}</aside>
@@ -449,7 +675,7 @@ function recapMatchCard(match) {
 }
 
 function memberLedger(member) {
-  return `<article class="member-ledger" style="--member:${member.color}"><header><span></span><h3>${escapeHtml(member.name)}</h3><strong>+${member.points}</strong></header>
+  return `<article class="member-ledger" style="--member:${member.color}"><header>${avatarMarkup(member,"ledger-avatar")}<h3>${escapeHtml(member.name)}</h3><strong>+${member.points}</strong></header>
     ${member.entries.length ? member.entries.map(entry=>`<div class="ledger-entry"><div><b>${entry.team.flag} ${entry.team.name}</b><small>${entry.gf}–${entry.ga} vs ${entry.opponent.name}</small></div><strong>+${entry.points}</strong><p>${entry.items.map(item=>`${item.label} +${item.points}`).join(" · ")}</p></div>`).join("") : `<p class="no-score">No points on this match day.</p>`}</article>`;
 }
 
@@ -466,15 +692,64 @@ function teamCard(team) {
   const m = owner(team);
   return `<article class="card team-card" data-team="${team.id}"><div class="team-top"><div class="team-flag">${team.flag}</div><div class="pot-tag">POT ${team.pot}</div></div>
     <h3>${team.name}</h3><div class="team-meta">Group ${team.group} · ${scoreTeam(team)} points</div>
-    <div class="owner"><span class="owner-dot" style="--member:${m.color}"></span>${escapeHtml(m.name)}</div></article>`;
+    <div class="owner">${avatarMarkup(m,"team-owner-avatar")}<span>${escapeHtml(m.name)}</span></div></article>`;
 }
 
 function matchesView() {
+  return `<main><section class="hero"><p class="eyebrow">Results centre</p><h1>${matchMode==="knockout"?"The road<br>to the final.":"Match by match."}</h1><p class="lede">${matchMode==="knockout"?"Every knockout fixture, family owner and progression bonus in one place. Times are shown for this device.":"The complete group-stage archive in date order."}</p></section>
+    <div class="match-mode-tabs"><button data-match-mode="knockout" class="${matchMode==="knockout"?"active":""}">Knockout path</button><button data-match-mode="groups" class="${matchMode==="groups"?"active":""}">Group stage</button></div>
+    ${matchMode==="knockout" ? knockoutPathView() : groupMatchesView()}
+  </main>`;
+}
+
+function groupMatchesView() {
   const all = fixtures().map(match=>({...match,date:state.results[match.id]?.date||match.date}))
     .sort((a,b) => a.date.localeCompare(b.date) || a.group.localeCompare(b.group) || a.id.localeCompare(b.id));
-  return `<main><section class="hero"><p class="eyebrow">Results centre</p><h1>Match by match.</h1><p class="lede">Scores calculate instantly. Live sync can be enabled in More; manual entry is always available.</p></section>
-    <div class="match-list">${all.map((m,i) => `${i===0 || all[i-1].date!==m.date ? `<div class="section-head"><div><h3>${new Date(`${m.date}T12:00:00`).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</h3></div></div>`:""}${matchCard(m)}`).join("")}</div>
-  </main>`;
+  return `<div class="match-list">${all.map((m,i) => `${i===0 || all[i-1].date!==m.date ? `<div class="section-head"><div><h3>${new Date(`${m.date}T12:00:00`).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"})}</h3></div></div>`:""}${matchCard(m)}`).join("")}</div>`;
+}
+
+function knockoutPathView() {
+  const all=knockoutFixtures();
+  const activeIndex=Math.max(0,KNOCKOUT_STAGES.findIndex(stage=>all.some(match=>canonicalStage(match.stage)===stage.id&&match.status!=="FINISHED")));
+  return `<section class="knockout-path">
+    <div class="round-road" aria-label="Knockout rounds">${KNOCKOUT_STAGES.map((stage,index)=>{
+      const known=all.filter(match=>canonicalStage(match.stage)===stage.id).length;
+      return `<article class="round-stop ${known?"ready":""} ${index===activeIndex?"current":""}"><span>${stage.short}</span><div><strong>${stage.label}</strong><small>${stage.dates}</small></div><b>${known||stage.matches}</b></article>`;
+    }).join("")}</div>
+    ${KNOCKOUT_STAGES.map(stage=>knockoutRoundSection(stage,all)).join("")}
+    ${knockoutThirdPlaceSection(all)}
+  </section>`;
+}
+
+function knockoutRoundSection(stage,all) {
+  const matches=all.filter(match=>canonicalStage(match.stage)===stage.id);
+  return `<section class="knockout-round ${matches.length?"has-fixtures":""}">
+    <header class="knockout-round-head"><div><p class="eyebrow">${stage.short} · ${stage.dates}</p><h2>${stage.label}</h2></div><div class="round-stake">Winner reaches ${stage.next}<strong>+${stage.bonus} progression pts</strong></div></header>
+    ${matches.length ? `<div class="knockout-grid">${matches.map(knockoutFixtureCard).join("")}</div>` : `<div class="knockout-waiting"><span>${stage.short}</span><div><strong>Route awaiting winners</strong><p>Fixtures will appear automatically as the previous round is completed.</p></div></div>`}
+  </section>`;
+}
+
+function knockoutThirdPlaceSection(all) {
+  const matches=all.filter(match=>match.stage==="THIRD_PLACE");
+  if (!matches.length) return "";
+  return `<section class="knockout-round"><header class="knockout-round-head"><div><p class="eyebrow">18 Jul</p><h2>Third-place play-off</h2></div></header><div class="knockout-grid">${matches.map(knockoutFixtureCard).join("")}</div></section>`;
+}
+
+function knockoutFixtureCard(match) {
+  const home=TEAMS.find(team=>team.id===match.home), away=TEAMS.find(team=>team.id===match.away);
+  if (!home || !away) return "";
+  const homeOwner=owner(home), awayOwner=owner(away);
+  const finished=match.status==="FINISHED";
+  const live=["IN_PLAY","PAUSED","EXTRA_TIME","PENALTY_SHOOTOUT"].includes(match.status);
+  const score=finished||live ? `${match.homeScore ?? "–"}  ${match.awayScore ?? "–"}` : fixtureTimeLabel(match.utcDate);
+  const status=finished ? "Full time" : live ? "Live" : fixtureDateLabel(match.utcDate);
+  return `<article class="knockout-fixture ${finished?"finished":live?"live":""}">
+    <header><span>${stageLabel(match.stage)}</span><strong>${status}</strong></header>
+    <div class="knockout-team"><div><span class="ko-flag">${home.flag}</span><b>${home.name}</b></div><span class="ko-owner" style="--member:${homeOwner.color}">${avatarMarkup(homeOwner,"micro-avatar")}<span>${escapeHtml(homeOwner.name)}</span></span></div>
+    <div class="knockout-score">${score}</div>
+    <div class="knockout-team"><div><span class="ko-flag">${away.flag}</span><b>${away.name}</b></div><span class="ko-owner" style="--member:${awayOwner.color}">${avatarMarkup(awayOwner,"micro-avatar")}<span>${escapeHtml(awayOwner.name)}</span></span></div>
+    ${finished&&match.penaltyHome!=null ? `<div class="penalty-note">${match.penaltyHome}–${match.penaltyAway} on penalties</div>` : ""}
+  </article>`;
 }
 
 function matchCard(match) {
@@ -482,9 +757,9 @@ function matchCard(match) {
   const homeOwner = owner(match.home), awayOwner = owner(match.away);
   const score = result && result.home !== "" ? `${result.home} – ${result.away}` : "vs";
   return `<article class="card match-card" data-match="${match.id}">
-    <div class="team-side"><span class="flag">${match.home.flag}</span><span>${match.home.name}</span><span class="owner-dot" style="--member:${homeOwner.color}"></span></div>
+    <div class="team-side"><span class="flag">${match.home.flag}</span><span>${match.home.name}</span>${avatarMarkup(homeOwner,"micro-avatar")}</div>
     <div class="score-box"><strong>${score}</strong><span>Group ${match.group}</span></div>
-    <div class="team-side away"><span class="owner-dot" style="--member:${awayOwner.color}"></span><span>${match.away.name}</span><span class="flag">${match.away.flag}</span></div>
+    <div class="team-side away">${avatarMarkup(awayOwner,"micro-avatar")}<span>${match.away.name}</span><span class="flag">${match.away.flag}</span></div>
   </article>`;
 }
 
@@ -500,7 +775,7 @@ function rulesView() {
 
 function settingsView() {
   return `<main><section class="hero"><p class="eyebrow">Make it yours</p><h1>Settings.</h1></section>
-    <article class="card settings-card"><h2>Family names</h2><div class="name-grid">${state.members.map((m,i)=>`<div class="field"><label>PLAYER ${i+1}</label><input data-setting-member="${i}" value="${escapeHtml(m.name)}" maxlength="18"></div>`).join("")}</div><button class="secondary" id="save-names">Save names</button></article>
+    <article class="card settings-card"><h2>Family names</h2><div class="name-grid">${state.members.map((m,i)=>`<div class="field"><label>PLAYER ${i+1}</label><div class="member-setting">${avatarMarkup(m,"setting-avatar")}<input data-setting-member="${i}" value="${escapeHtml(m.name)}" maxlength="18"></div></div>`).join("")}</div><button class="secondary" id="save-names">Save names</button></article>
     <article class="card settings-card"><h2>Share this cup</h2><p class="prose">Send one link after the draw. It gives every family member the same names, teams, and Golden Boot picks on their Apple device.</p>
       <div class="button-row"><button class="primary" id="share-cup">Share family link</button></div><div class="status" id="share-status">Results and API tokens are never included in the link.</div>
     </article>
@@ -547,7 +822,7 @@ function strikerModal(striker) {
 
 function render() {
   let content = currentView==="setup" ? setupView() : currentView==="draw" ? drawView() :
-    currentView==="home" ? homeView() : currentView==="recap" ? recapView() : currentView==="teams" ? teamsView() :
+    currentView==="home" ? homeView() : currentView==="forecast" ? forecastView() : currentView==="recap" ? recapView() : currentView==="teams" ? teamsView() :
     currentView==="matches" ? matchesView() : currentView==="rules" ? rulesView() : settingsView();
   document.getElementById("app").innerHTML = `<div class="shell">${topbar()}${content}${nav()}${editingMatch ? scoreModal(editingMatch) : editingTeam ? teamModal(editingTeam) : editingStriker ? strikerModal(editingStriker) : ""}</div>`;
   bindEvents();
@@ -556,6 +831,7 @@ function render() {
 function bindEvents() {
   document.querySelectorAll("[data-view]").forEach(el => el.addEventListener("click", () => { currentView=el.dataset.view; editingMatch=null; editingTeam=null; editingStriker=null; render(); scrollTo(0,0); }));
   document.querySelectorAll("[data-filter]").forEach(el => el.addEventListener("click", () => { teamFilter=el.dataset.filter; render(); }));
+  document.querySelectorAll("[data-match-mode]").forEach(el => el.addEventListener("click", () => { matchMode=el.dataset.matchMode; render(); scrollTo(0,0); }));
   document.querySelectorAll("[data-recap-date]").forEach(el => el.addEventListener("click", () => { recapDate=el.dataset.recapDate; render(); scrollTo(0,0); }));
   document.querySelectorAll("[data-match]").forEach(el => el.addEventListener("click", () => { editingMatch=fixtures().find(m=>m.id===el.dataset.match); render(); }));
   document.querySelectorAll("[data-team]").forEach(el => el.addEventListener("click", () => { editingTeam=TEAMS.find(t=>t.id===el.dataset.team); render(); }));
@@ -607,7 +883,7 @@ function bindEvents() {
   document.querySelector("#share-cup")?.addEventListener("click", shareCup);
   document.querySelector("#replay-draw")?.addEventListener("click", () => {
     if (!confirm("Start a fresh draw and clear current results?")) return;
-    state.assignments={}; state.goldenAssignments={}; state.goldenGoals={}; state.results={}; state.knockoutResults={}; state.advancements={};
+    state.assignments={}; state.goldenAssignments={}; state.goldenGoals={}; state.results={}; state.knockoutFixtures={}; state.knockoutResults={}; state.advancements={};
     state.drawn=false; state.drawStarted=false; state.ceremonyOrder=[]; state.drawIndex=0; saveState(); currentView="draw"; render(); scrollTo(0,0);
   });
   document.querySelector("#reset-app")?.addEventListener("click", () => {
@@ -641,32 +917,43 @@ async function fetchResults(report=()=>{}) {
     let count=0;
     let groupCount=0;
     const liveAdvancements={};
+    const liveKnockoutFixtures={};
+    const liveKnockoutResults={};
     (data.matches||[]).forEach(remote => {
       const home=matchTeam(remote.homeTeam?.name), away=matchTeam(remote.awayTeam?.name);
       if (!home || !away) return;
       markStage(home, remote.stage, liveAdvancements);
       markStage(away, remote.stage, liveAdvancements);
-      if (remote.status !== "FINISHED") return;
-      const local=fixtures().find(m=>m.home.id===home?.id && m.away.id===away?.id) || fixtures().find(m=>m.home.id===away?.id && m.away.id===home?.id);
-      const h=remote.score?.fullTime?.home, a=remote.score?.fullTime?.away;
-      if(h==null || a==null) return;
+      const isGroup=remote.stage==="GROUP_STAGE";
+      const local=isGroup ? fixtures().find(m=>m.home.id===home.id && m.away.id===away.id) || fixtures().find(m=>m.home.id===away.id && m.away.id===home.id) : undefined;
       const resultDate=localISODate(remote.utcDate||local?.date);
       const recapDate=paperWindowDate(remote.utcDate)||resultDate;
+      const h=remote.score?.fullTime?.home, a=remote.score?.fullTime?.away;
+      if (!isGroup) {
+        liveKnockoutFixtures[String(remote.id)]={
+          id:String(remote.id),home:home.id,away:away.id,homeScore:h,awayScore:a,
+          penaltyHome:remote.score?.penalties?.home,penaltyAway:remote.score?.penalties?.away,
+          winner:remote.score?.winner,status:remote.status,stage:remote.stage,
+          date:resultDate,recapDate,utcDate:remote.utcDate
+        };
+      }
+      if (remote.status !== "FINISHED" || h==null || a==null) return;
       if (local) {
         const reversed=local.home.id!==home.id;
         state.results[local.id]={home:reversed?a:h,away:reversed?h:a,date:resultDate,recapDate,utcDate:remote.utcDate,source:"live"};
         delete state.knockoutResults[String(remote.id)];
         groupCount++;
-      } else {
-        state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:resultDate,recapDate,utcDate:remote.utcDate};
-      }
-      if (remote.stage === "FINAL") {
-        const winner = h > a ? home : a > h ? away : matchTeam(remote.score?.winner === "HOME_TEAM" ? remote.homeTeam?.name : remote.awayTeam?.name);
-        if (winner) liveAdvancements[winner.id] = {...liveAdvancements[winner.id], winner:true};
+      } else if (!isGroup) {
+        liveKnockoutResults[String(remote.id)]={...liveKnockoutFixtures[String(remote.id)]};
+        const winnerId=knockoutWinnerId(liveKnockoutResults[String(remote.id)]);
+        const winner=TEAMS.find(team=>team.id===winnerId);
+        if (winner) markWinnerProgression(winner,remote.stage,liveAdvancements);
       }
       count++;
     });
     state.advancements=liveAdvancements;
+    state.knockoutFixtures=liveKnockoutFixtures;
+    state.knockoutResults=liveKnockoutResults;
     if (scorerResponse.ok) {
       const scorerData=await scorerResponse.json();
       STRIKERS.forEach(striker => {
@@ -675,7 +962,7 @@ async function fetchResults(report=()=>{}) {
       });
     }
     state.lastSync=new Date().toISOString(); saveState();
-    report(`Up to date. ${groupCount}/72 group results verified${count>groupCount?` · ${count-groupCount} knockout results added`:""}.`);
+    report(`Up to date. ${groupCount}/72 group results verified · ${Object.keys(liveKnockoutFixtures).length} knockout fixtures ready.`);
     if (currentView !== "settings") render();
   } catch(error) {
     report(`Could not update: ${error.message}. Manual scoring still works.`);
@@ -721,6 +1008,11 @@ function markStage(team, remoteStage, advancements=state.advancements) {
   if (stage) advancements[team.id]={...advancements[team.id],[stage]:true};
 }
 
+function markWinnerProgression(team,remoteStage,advancements=state.advancements) {
+  const nextStage={LAST_32:"r16",ROUND_OF_32:"r16",LAST_16:"qf",ROUND_OF_16:"qf",QUARTER_FINALS:"sf",SEMI_FINALS:"final",FINAL:"winner"}[remoteStage];
+  if (nextStage) advancements[team.id]={...advancements[team.id],[nextStage]:true};
+}
+
 function matchTeam(remoteName="") {
   if (!remoteName) return undefined;
   const aliases={"USA":"United States","Korea Republic":"South Korea","Côte d’Ivoire":"Ivory Coast","Congo DR":"DR Congo","Turkey":"Türkiye","Türkiye":"Türkiye","Bosnia-Herzegovina":"Bosnia & Herzegovina","Cape Verde Islands":"Cape Verde"};
@@ -736,5 +1028,5 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catc
 render();
 if (state.drawn) {
   setTimeout(()=>fetchResults(),1200);
-  setInterval(()=>fetchResults(),30*60*1000);
+  setInterval(()=>fetchResults(),5*60*1000);
 }
