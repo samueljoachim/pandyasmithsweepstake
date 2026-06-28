@@ -1,6 +1,6 @@
 const MEMBERS = ["Player 1", "Player 2", "Player 3", "Player 4"];
 const COLORS = ["#e35d3f", "#e7b84b", "#668ab7", "#72a484"];
-const RELEASE_VERSION = "1.0.7";
+const RELEASE_VERSION = "1.0.8";
 const STORAGE_KEY = "family-cup-2026-final";
 const STRIKERS = [
   {id:"mbappe", name:"Kylian Mbappé", team:"France", flag:"🇫🇷"},
@@ -73,6 +73,18 @@ function localISODate(value) {
   const month=String(date.getMonth()+1).padStart(2,"0");
   const day=String(date.getDate()).padStart(2,"0");
   return `${year}-${month}-${day}`;
+}
+
+function paperWindowDate(value) {
+  const date=new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const minutes=date.getHours()*60+date.getMinutes();
+  if (minutes>=14*60) return localISODate(date);
+  if (minutes<=5*60) {
+    date.setDate(date.getDate()-1);
+    return localISODate(date);
+  }
+  return "";
 }
 
 function loadState() {
@@ -244,12 +256,19 @@ function datedCompletedMatches() {
   const groupMatches=fixtures().flatMap(match => {
     const result=state.results[match.id];
     if (!result || result.home === "" || result.away === "") return [];
-    return [{...match,date:result.date||match.date,homeScore:Number(result.home),awayScore:Number(result.away),stage:`Group ${match.group}`}];
+    return [{
+      ...match,
+      date:result.date||match.date,
+      recapDate:result.recapDate||result.date||match.date,
+      homeScore:Number(result.home),
+      awayScore:Number(result.away),
+      stage:`Group ${match.group}`
+    }];
   });
   const knockoutMatches=Object.entries(state.knockoutResults || {}).flatMap(([id,result]) => {
     const home=TEAMS.find(team=>team.id===result.home), away=TEAMS.find(team=>team.id===result.away);
     if (!home || !away || !result.date) return [];
-    return [{id:`ko-${id}`,date:result.date,home,away,homeScore:Number(result.homeScore),awayScore:Number(result.awayScore),stage:stageLabel(result.stage)}];
+    return [{id:`ko-${id}`,date:result.date,recapDate:result.recapDate||result.date,home,away,homeScore:Number(result.homeScore),awayScore:Number(result.awayScore),stage:stageLabel(result.stage)}];
   });
   return [...groupMatches,...knockoutMatches].sort((a,b)=>a.date.localeCompare(b.date));
 }
@@ -259,7 +278,7 @@ function stageLabel(stage="") {
 }
 
 function dailyRecap(date) {
-  const matches=datedCompletedMatches().filter(match=>match.date===date);
+  const matches=datedCompletedMatches().filter(match=>match.recapDate===date);
   const members=state.members.map(member=>({...member,points:0,entries:[]}));
   matches.forEach(match => {
     [[match.home,match.away,match.homeScore,match.awayScore],[match.away,match.home,match.awayScore,match.homeScore]].forEach(([team,opponent,gf,ga]) => {
@@ -404,7 +423,7 @@ function strikerCard(striker) {
 }
 
 function recapView() {
-  const available=[...new Set(datedCompletedMatches().map(match=>match.date))].sort().reverse();
+  const available=[...new Set(datedCompletedMatches().map(match=>match.recapDate))].filter(Boolean).sort().reverse();
   const recap=dailyRecap(recapDate);
   const leaders=recap.members.filter(member=>member.points===recap.members[0]?.points && member.points>0);
   const dateLabel=new Date(`${recapDate}T12:00:00`).toLocaleDateString("en-GB",{weekday:"long",day:"numeric",month:"long"});
@@ -412,7 +431,7 @@ function recapView() {
   return `<main class="paper-page">
     <section class="paper-masthead"><div class="paper-rule"></div><p>Pandya-Smith Super Sweepstake · Morning Edition</p><h1>The Morning<br>Paper</h1><div class="paper-date">${dateLabel}</div><div class="paper-rule"></div></section>
     <div class="recap-date-bar"><button class="secondary" id="previous-day">←</button><input id="recap-date" type="date" value="${recapDate}"><button class="secondary" id="next-day">→</button></div>
-    ${recap.matches.length ? `<section class="paper-lead"><p class="eyebrow">${recap.matches.length} match${recap.matches.length===1?"":"es"} reviewed</p><h2>${escapeHtml(headline)}.</h2><p>${leaders.length===1 ? `${escapeHtml(leaders[0].name)} collected ${leaders[0].points} points from yesterday’s football.` : leaders.length>1 ? `The leading score was ${leaders[0].points} points apiece.` : "No family points were awarded."}</p></section>
+    ${recap.matches.length ? `<section class="paper-lead"><p class="eyebrow">${recap.matches.length} match${recap.matches.length===1?"":"es"} reviewed · 2pm–5am edition</p><h2>${escapeHtml(headline)}.</h2><p>${leaders.length===1 ? `${escapeHtml(leaders[0].name)} collected ${leaders[0].points} points from the evening’s football.` : leaders.length>1 ? `The leading score was ${leaders[0].points} points apiece.` : "No family points were awarded."}</p></section>
       <div class="daily-podium">${recap.members.map((member,i)=>`<article class="${i===0&&member.points?"day-winner":""}" style="--member:${member.color}"><span>${i+1}</span><div><b>${escapeHtml(member.name)}</b><small>${member.entries.length} scoring team${member.entries.length===1?"":"s"}</small></div><strong>+${member.points}</strong></article>`).join("")}</div>
       <div class="paper-columns">
         <section><div class="section-head"><div><h2>Match reports</h2></div></div>${recap.matches.map(recapMatchCard).join("")}</section>
@@ -631,13 +650,15 @@ async function fetchResults(report=()=>{}) {
       const local=fixtures().find(m=>m.home.id===home?.id && m.away.id===away?.id) || fixtures().find(m=>m.home.id===away?.id && m.away.id===home?.id);
       const h=remote.score?.fullTime?.home, a=remote.score?.fullTime?.away;
       if(h==null || a==null) return;
+      const resultDate=localISODate(remote.utcDate||local?.date);
+      const recapDate=paperWindowDate(remote.utcDate)||resultDate;
       if (local) {
         const reversed=local.home.id!==home.id;
-        state.results[local.id]={home:reversed?a:h,away:reversed?h:a,date:localISODate(remote.utcDate||local.date),source:"live"};
+        state.results[local.id]={home:reversed?a:h,away:reversed?h:a,date:resultDate,recapDate,utcDate:remote.utcDate,source:"live"};
         delete state.knockoutResults[String(remote.id)];
         groupCount++;
       } else {
-        state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:localISODate(remote.utcDate)};
+        state.knockoutResults[String(remote.id)]={home:home.id,away:away.id,homeScore:h,awayScore:a,stage:remote.stage,date:resultDate,recapDate,utcDate:remote.utcDate};
       }
       if (remote.stage === "FINAL") {
         const winner = h > a ? home : a > h ? away : matchTeam(remote.score?.winner === "HOME_TEAM" ? remote.homeTeam?.name : remote.awayTeam?.name);
